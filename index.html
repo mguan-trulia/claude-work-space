@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDT Clock</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    background: #0f0f0f;
+    font-family: 'Courier New', monospace;
+  }
+  .clock-container {
+    text-align: center;
+  }
+  .time {
+    font-size: 5rem;
+    font-weight: bold;
+    color: #00d4ff;
+    letter-spacing: 0.05em;
+    text-shadow: 0 0 20px rgba(0, 212, 255, 0.5);
+  }
+  .date {
+    font-size: 1.2rem;
+    color: #888;
+    margin-top: 0.5rem;
+    letter-spacing: 0.1em;
+  }
+  .timezone {
+    font-size: 0.9rem;
+    color: #555;
+    margin-top: 0.3rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+<div class="clock-container">
+  <div class="time" id="time">--:--:--</div>
+  <div class="date" id="date">---</div>
+  <div class="timezone">Pacific Daylight Time (PDT)</div>
+</div>
+<script>
+  function updateClock() {
+    const now = new Date();
+    const options = { timeZone: 'America/Los_Angeles' };
+
+    const timeStr = now.toLocaleTimeString('en-US', {
+      ...options,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    });
+
+    const dateStr = now.toLocaleDateString('en-US', {
+      ...options,
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
+    });
+
+    document.getElementById('time').textContent = timeStr;
+    document.getElementById('date').textContent = dateStr;
+  }
+
+  updateClock();
+  setInterval(updateClock, 1000);
+</script>
+</body>
+</html>
