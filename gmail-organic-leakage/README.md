@@ -89,16 +89,17 @@ real search), so use converging estimates:
 | # | Method | File | What it gives you |
 |---|---|---|---|
 | 1 | **Redirector fingerprint** — referrers containing `google.com/url` (also `source=gmail` in the referrer query string). Only some browser/policy combos preserve the path, but where they do it is *proof*, and CDN/raw access logs keep the full `Referer` header even when the analytics layer only stores the domain. | `sql/01_redirector_fingerprint.sql` | A hard lower bound, and the browser mix of redirector traffic |
-| 2 | **GSC triangulation** — Google Search Console clicks are counted by Google at the SERP, so they contain zero Gmail traffic. Compare organic-attributed sessions vs GSC clicks per landing page per day. Pages with organic sessions but ~0 GSC impressions are receiving misattributed traffic; a gap that concentrates in non-Chrome browsers is the Gmail signature. | `sql/02_gsc_vs_organic_gap.sql` | An upper-bound estimate, page-level, ongoing |
+| 2 | **GSC deviation detection** — GSC clicks contain zero Gmail traffic, but beware the units: analytics counts *sessions*, GSC counts *clicks*, and sessions run structurally **lower** than clicks (multi-click visits collapse, blocked beacons, pre-beacon bounces). A raw "sessions > clicks" test never fires. What works: (a) pages with organic sessions but **zero GSC impressions** — unit-free, any such session is misattributed; (b) a **jump in a page's own session/click ratio** vs its trailing baseline, concentrated in non-Chrome on send days. | `sql/02_gsc_vs_organic_gap.sql` | Page-level anomaly detection, ongoing |
 | 3 | **Email-send diff-in-diff** — for campaigns linking to specific URLs, measure google-organic sessions to those URLs in the hours after send vs baseline, split Chrome vs non-Chrome. The non-Chrome bump that Chrome doesn't show ≈ Gmail redirector leakage for that campaign. | `sql/03_email_send_diff_in_diff.sql` | A causal per-campaign estimate |
+| 4 | **Chrome-anchor browser mix** — the leak only inflates non-Chrome Organic (Chrome's share lands in Direct), so Chrome organic sessions are a clean proxy for real search demand. Apply the baseline non-Chrome/Chrome mix (per page-type × device class) to Chrome sessions and read the non-Chrome excess as the leak. Sessions vs sessions, same source — no GSC unit mismatch. | `sql/04_chrome_anchor_browser_mix.sql` | The cleanest ongoing total-leak estimate |
 
 Table/column names are placeholders — point them at the Trulia Adobe hit-level
 tables or the Clickstream session tables (`session_marketing_info.utm_medium_nm`,
 `referral_url`, etc.) as appropriate for the brand.
 
-A quick standing metric once validated: **daily organic sessions whose landing
-page had zero GSC impressions that day, split by browser**. Trend it; email sends
-will be visible as non-Chrome spikes.
+A quick standing metric once validated: **daily non-Chrome organic excess over
+the Chrome-anchored expectation (method 4), plus zero-GSC-impression sessions
+(method 2a)**. Trend both; email sends show up as non-Chrome spikes.
 
 ---
 
