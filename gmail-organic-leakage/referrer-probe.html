@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referrer Probe — Gmail → Organic leakage test</title>
+<style>
+  :root { --bg:#0f1117; --card:#181b23; --ink:#e8eaf0; --mut:#9aa1b0; --line:#2a2e3a;
+          --ok:#4cc38a; --warn:#f0b429; --bad:#ef6a6a; --acc:#6ea8fe; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; background:var(--bg); color:var(--ink);
+         font:15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:24px 0 8px; color:var(--mut); text-transform:uppercase; letter-spacing:.04em; }
+  .sub { color:var(--mut); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:16px; }
+  .verdict { font-size:17px; font-weight:600; padding:10px 14px; border-radius:8px; display:inline-block; }
+  .v-organic { background:rgba(239,106,106,.12); color:var(--bad); border:1px solid var(--bad); }
+  .v-direct  { background:rgba(240,180,41,.12); color:var(--warn); border:1px solid var(--warn); }
+  .v-tagged  { background:rgba(76,195,138,.12); color:var(--ok); border:1px solid var(--ok); }
+  .v-other   { background:rgba(110,168,254,.12); color:var(--acc); border:1px solid var(--acc); }
+  dl { display:grid; grid-template-columns:170px 1fr; gap:6px 14px; margin:14px 0 0; }
+  dt { color:var(--mut); } dd { margin:0; word-break:break-all; font-family:ui-monospace, Menlo, Consolas, monospace; font-size:13px; }
+  input[type=text], select { background:#10131a; color:var(--ink); border:1px solid var(--line);
+         border-radius:6px; padding:8px 10px; font-size:14px; width:100%; }
+  label { display:block; color:var(--mut); font-size:13px; margin:10px 0 4px; }
+  button { background:var(--acc); color:#0b0d12; border:0; border-radius:6px; padding:8px 14px;
+           font-size:14px; font-weight:600; cursor:pointer; margin:12px 8px 0 0; }
+  button.ghost { background:transparent; color:var(--acc); border:1px solid var(--acc); }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-top:10px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; word-break:break-all; }
+  th { color:var(--mut); font-weight:600; }
+  code, .mono { font-family:ui-monospace, Menlo, Consolas, monospace; font-size:13px; }
+  .gen a { color:var(--acc); word-break:break-all; }
+  .gen li { margin-bottom:6px; }
+</style>
+</head>
+<body>
+  <h1>Referrer Probe</h1>
+  <p class="sub">Email links to this page, click them from different mail clients and browsers,
+  and this page records what our analytics would see. See README for the full test matrix.</p>
+
+  <div class="card">
+    <h2 style="margin-top:0">This click</h2>
+    <div id="verdict" class="verdict">…</div>
+    <dl>
+      <dt>document.referrer</dt><dd id="d-ref">—</dd>
+      <dt>Landing URL</dt><dd id="d-url">—</dd>
+      <dt>Query params</dt><dd id="d-params">—</dd>
+      <dt>Browser</dt><dd id="d-browser">—</dd>
+      <dt>User agent</dt><dd id="d-ua">—</dd>
+      <dt>Time (UTC)</dt><dd id="d-time">—</dd>
+    </dl>
+    <label for="client">Where did you click this link? (label the log entry)</label>
+    <select id="client">
+      <option>unlabeled</option>
+      <option>Gmail web — Chrome</option>
+      <option>Gmail web — Firefox</option>
+      <option>Gmail web — Safari</option>
+      <option>Gmail web — Edge</option>
+      <option>Gmail app — iOS</option>
+      <option>Gmail app — Android</option>
+      <option>Apple Mail</option>
+      <option>Outlook</option>
+      <option>Google Docs / Chat</option>
+      <option>Typed directly (control)</option>
+    </select>
+    <button id="save">Save entry to log</button>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">Test link generator</h2>
+    <label for="base">Base URL to test (defaults to this page; use a real trulia.com / hotpads.com URL for end-to-end channel checks)</label>
+    <input type="text" id="base">
+    <button class="ghost" id="gen">Generate variants</button>
+    <ol class="gen" id="out"></ol>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">Click log (stored in this browser's localStorage)</h2>
+    <table id="log"><thead><tr>
+      <th>Time (UTC)</th><th>Clicked from</th><th>Browser</th><th>Referrer</th><th>Variant</th><th>Verdict</th>
+    </tr></thead><tbody></tbody></table>
+    <button class="ghost" id="csv">Download CSV</button>
+    <button class="ghost" id="clear">Clear log</button>
+  </div>
+
+<script>
+(function () {
+  var KEY = 'referrer_probe_log_v1';
+  var ref = document.referrer || '';
+  var url = new URL(location.href);
+  var params = url.searchParams;
+  var now = new Date().toISOString();
+
+  function browserName() {
+    var ua = navigator.userAgent;
+    if (/Edg\//.test(ua)) return 'Edge';
+    if (/Firefox\//.test(ua)) return 'Firefox';
+    if (/CriOS\//.test(ua)) return 'Chrome iOS';
+    if (/Chrome\//.test(ua)) return 'Chrome';
+    if (/Safari\//.test(ua)) return 'Safari';
+    return 'Other';
+  }
+
+  // Mirrors how Adobe / GA4 / Clickstream "Marketing source" logic would bucket
+  // this hit: campaign params beat referrer; google referrer with no params
+  // is indistinguishable from a real search click.
+  function verdict() {
+    var hasUtm = false;
+    params.forEach(function (v, k) { if (/^utm_/i.test(k)) hasUtm = true; });
+    if (hasUtm) return ['tagged', 'Email/Campaign — UTM params win, redirector is harmless'];
+    if (params.get('gclid')) return ['tagged', 'Paid — gclid wins'];
+    if (/google\.[a-z.]+\/url/i.test(ref))
+      return ['organic', 'Google redirector (Gmail/Docs) — would be MISclassified as Organic Search. Referrer path survived: this is the smoking gun.'];
+    if (/^https?:\/\/([a-z0-9-]+\.)*(google|bing|duckduckgo|yahoo|ecosia)\./i.test(ref))
+      return ['organic', 'Would be classified Organic Search — referrer is indistinguishable from a real search click'];
+    if (!ref) return ['direct', 'Direct — empty referrer (Gmail-in-Chrome and mail apps land here)'];
+    return ['other', 'Referral: ' + new URL(ref).hostname];
+  }
+
+  var v = verdict();
+  var el = document.getElementById('verdict');
+  el.textContent = v[1];
+  el.className = 'verdict v-' + v[0];
+  document.getElementById('d-ref').textContent = ref || '(empty)';
+  document.getElementById('d-url').textContent = location.href;
+  document.getElementById('d-params').textContent = url.search || '(none)';
+  document.getElementById('d-browser').textContent = browserName();
+  document.getElementById('d-ua').textContent = navigator.userAgent;
+  document.getElementById('d-time').textContent = now;
+
+  function load() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } }
+  function store(rows) { localStorage.setItem(KEY, JSON.stringify(rows)); render(rows); }
+  function render(rows) {
+    var tb = document.querySelector('#log tbody');
+    tb.innerHTML = '';
+    rows.forEach(function (r) {
+      var tr = document.createElement('tr');
+      [r.time, r.client, r.browser, r.referrer || '(empty)', r.variant, r.verdict].forEach(function (c) {
+        var td = document.createElement('td'); td.textContent = c; tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+  }
+
+  document.getElementById('save').onclick = function () {
+    var rows = load();
+    rows.push({ time: now, client: document.getElementById('client').value,
+                browser: browserName(), referrer: ref,
+                variant: params.get('v') || params.get('gmleak_test') || '(none)',
+                verdict: v[1], ua: navigator.userAgent, url: location.href });
+    store(rows);
+  };
+
+  document.getElementById('csv').onclick = function () {
+    var rows = load();
+    var head = ['time','client','browser','referrer','variant','verdict','url','ua'];
+    var csv = [head.join(',')].concat(rows.map(function (r) {
+      return head.map(function (k) { return '"' + String(r[k] || '').replace(/"/g, '""') + '"'; }).join(',');
+    })).join('\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = 'referrer-probe-log.csv';
+    a.click();
+  };
+
+  document.getElementById('clear').onclick = function () { store([]); };
+
+  var base = document.getElementById('base');
+  base.value = location.origin + location.pathname;
+  document.getElementById('gen').onclick = function () {
+    var b = base.value.trim();
+    var sep = b.indexOf('?') >= 0 ? '&' : '?';
+    var id = Math.random().toString(36).slice(2, 8);
+    var variants = [
+      ['bare (the leaking case)', b + sep + 'v=bare-' + id],
+      ['utm-tagged (immune)', b + sep + 'v=utm-' + id + '&utm_source=gmail_test&utm_medium=email&utm_campaign=gmleak'],
+      ['canary (find it in analytics later)', b + sep + 'gmleak_test=' + id]
+    ];
+    var out = document.getElementById('out');
+    out.innerHTML = '';
+    variants.forEach(function (p) {
+      var li = document.createElement('li');
+      li.innerHTML = '<strong>' + p[0] + '</strong><br>';
+      var a = document.createElement('a'); a.href = p[1]; a.textContent = p[1];
+      li.appendChild(a); out.appendChild(li);
+    });
+  };
+
+  render(load());
+})();
+</script>
+</body>
+</html>
